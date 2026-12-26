@@ -225,6 +225,7 @@ const fallbackState: ControlCenterState = {
     app('opensplit', 'OpenSplit', 'open-split', 'Multi-pane terminal harness for AI coding agents, shells, and SSH sessions.', '#4fb6d8', 'OS', releasedToolsCategory),
     app('seamless-image-edit', 'Seamless Image Edit', 'SeamlessImageEdit', 'Local image tiling and seamless texture prep for game art workflows.', '#d889ff', 'SI', releasedToolsCategory),
     app('sprite-atlas-packer', 'Sprite Atlas Packer', 'sprite-atlas-packer', 'Turn loose sprite frames into deterministic TexturePacker-compatible PNG/WebP atlases.', '#39a7ff', 'SA', releasedToolsCategory),
+    app('neko-animation', 'Neko Animation', 'neko-animation', 'Animate rigged 3D models with a timeline, IK for hands and feet, and pins that hold them in place.', '#ff9ec4', 'NA', releasedToolsCategory, null, 'comingSoon'),
     app('neko-capture', 'Neko Capture', 'neko-capture', 'Record any URL at an exact pixel size while you interact with it, or capture an app window, straight to MP4.', '#f25f5c', 'NC', releasedToolsCategory),
     app('omarchy-audacity', 'Omarchy Audacity', 'omarchy-audacity', 'Audacity for Omarchy: drag the window by its toolbars, starts in under a second, no splash, no network features or tracking.', '#ff6f91', 'OA', releasedToolsCategory),
     app('omarchy-cut', 'Omarchy Cut', 'omarchy-cut', 'Timeline video editor for Omarchy that plays and saves Shotcut (MLT) projects, with waveforms, speed, fades, and size/position/rotation.', '#ffd60a', 'OC', releasedToolsCategory),

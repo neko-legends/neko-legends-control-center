@@ -274,6 +274,9 @@ struct GitHubRelease {
 struct GitHubReleaseAsset {
     name: String,
     browser_download_url: String,
+    /// The asset's address in the GitHub API. Private repos only hand out files there.
+    #[serde(default)]
+    url: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -613,7 +616,8 @@ fn normalize_categories(categories: Vec<String>) -> Vec<String> {
 fn default_apps() -> Vec<LauncherApp> {
     vec![
         app("asset-vault", "Asset Vault", "AssetVault", "Local-first library for AI-generated game assets: import, triage, dedupe, search, export.", "#c9a04e", "AV", RELEASED_TOOLS_CATEGORY, ToolStatus::ComingSoon, None),
-        app("batchlapse", "BatchLapse", "BatchLapse", "Batch video timelapse exporter for MP4, WebM, and GitHub-friendly GIFs.", "#5b8def", "BL", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
+        app("palette-forge", "Palette Forge", "PaletteForge", "Extract project palettes, remap assets, audit palette drift, and export engine-agnostic LUT/index textures.", "#d75cff", "PF", RELEASED_TOOLS_CATEGORY, ToolStatus::ComingSoon, None),
+        app("batchlapse", "BatchLapse", "batch-lapse", "Batch video timelapse exporter for MP4, WebM, and GitHub-friendly GIFs.", "#5b8def", "BL", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
         app("cutscene-converter", "Cutscene Converter", "CutsceneConverter", "Godot-friendly cutscene video converter for MP4, WebM, and OGV.", "#f06f48", "CC", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
         app("depth-map-ai-generator", "DepthMap AI", "depth-map-generator", "Batch depth-map and WebP generator for local AI image workflows.", "#43b883", "DM", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
         with_previous_categories(app("image-to-ascii-3d", "ASCII 3D", "ImageToASCII3D", "Image-to-ASCII converter with optional depth-map driven 3D parallax exports.", "#f0a848", "A3", FUN_STUFF_CATEGORY, ToolStatus::Available, None), &[UNDER_DEVELOPMENT_CATEGORY, RELEASED_TOOLS_CATEGORY]),
@@ -626,6 +630,7 @@ fn default_apps() -> Vec<LauncherApp> {
         app("opensplit", "OpenSplit", "open-split", "Multi-pane terminal harness for AI coding agents, shells, and SSH sessions.", "#4fb6d8", "OS", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
         app("seamless-image-edit", "Seamless Image Edit", "SeamlessImageEdit", "Local image tiling and seamless texture prep for game art workflows.", "#d889ff", "SI", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
         app("sprite-atlas-packer", "Sprite Atlas Packer", "sprite-atlas-packer", "Turn loose sprite frames into deterministic TexturePacker-compatible PNG/WebP atlases.", "#39a7ff", "SA", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
+        app("neko-animation", "Neko Animation", "neko-animation", "Animate rigged 3D models with a timeline, IK for hands and feet, and pins that hold them in place.", "#ff9ec4", "NA", RELEASED_TOOLS_CATEGORY, ToolStatus::ComingSoon, None),
         app("neko-capture", "Neko Capture", "neko-capture", "Record any URL at an exact pixel size while you interact with it, or capture an app window, straight to MP4.", "#f25f5c", "NC", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
         app("omarchy-audacity", "Omarchy Audacity", "omarchy-audacity", "Audacity for Omarchy: drag the window by its toolbars, starts in under a second, no splash, no network features or tracking.", "#ff6f91", "OA", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
         app("omarchy-cut", "Omarchy Cut", "omarchy-cut", "Timeline video editor for Omarchy that plays and saves Shotcut (MLT) projects, with waveforms, speed, fades, and size/position/rotation.", "#ffd60a", "OC", RELEASED_TOOLS_CATEGORY, ToolStatus::Available, None),
@@ -1412,9 +1417,14 @@ fn write_capability_provider_catalog_best_effort(app: &AppHandle, apps: &[Launch
     }
 }
 
+/// Version of the list in `default_apps()`. Keep it equal to `catalogVersion` in
+/// catalog/tools.json: a hosted or cached catalog with a lower number is older than this
+/// build and is ignored.
+const BUILTIN_CATALOG_VERSION: u32 = 32;
+
 fn builtin_tools_catalog() -> ToolsCatalog {
     ToolsCatalog {
-        catalog_version: default_catalog_version(),
+        catalog_version: BUILTIN_CATALOG_VERSION,
         updated_at: Some("built-in".to_string()),
         tools: default_apps(),
     }
@@ -2786,6 +2796,40 @@ async fn fetch_releases(
         let _ = fs::write(path, &bytes);
     }
     Ok(releases)
+}
+
+/// The API address of a release asset, if it is safe to send the GitHub login to:
+/// only GitHub's own API, and only for this suite's repos.
+fn private_asset_url(asset: &GitHubReleaseAsset) -> Option<&str> {
+    let prefix = format!("https://api.github.com/repos/{GITHUB_OWNER}/");
+    asset.url.starts_with(&prefix).then_some(asset.url.as_str())
+}
+
+/// Requests a release asset. The normal download link of a private repo answers 404
+/// even when the user has access, so then ask the API with the user's GitHub login.
+/// (reqwest drops the login when GitHub redirects to its file storage.)
+async fn request_release_asset(
+    client: &reqwest::Client,
+    asset: &GitHubReleaseAsset,
+) -> Result<reqwest::Response, String> {
+    let response = client
+        .get(&asset.browser_download_url)
+        .send()
+        .await
+        .map_err(|err| err.to_string())?;
+    if response.status().as_u16() != 404 {
+        return Ok(response);
+    }
+    let (Some(url), Some(token)) = (private_asset_url(asset), github_token()) else {
+        return Ok(response);
+    };
+    client
+        .get(url)
+        .header("Accept", "application/octet-stream")
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|err| err.to_string())
 }
 
 async fn fetch_release_batch(
@@ -4546,11 +4590,7 @@ async fn download_release(
     fs::create_dir_all(&target_dir).map_err(|err| err.to_string())?;
     let mut target_path = target_dir.join(file_name);
 
-    let response = client
-        .get(&asset.browser_download_url)
-        .send()
-        .await
-        .map_err(|err| err.to_string())?;
+    let response = request_release_asset(&client, asset).await?;
     if !response.status().is_success() {
         return Err(format!("Download failed with {}.", response.status()));
     }
@@ -4753,8 +4793,47 @@ mod tests {
                 .map(|name| GitHubReleaseAsset {
                     name: name.to_string(),
                     browser_download_url: format!("https://example.invalid/{name}"),
+                    url: String::new(),
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn builtin_catalog_matches_the_catalog_file() {
+        let file: ToolsCatalog =
+            serde_json::from_str(include_str!("../../catalog/tools.json")).expect("catalog file");
+        let builtin = builtin_tools_catalog();
+        assert_eq!(builtin.catalog_version, file.catalog_version);
+        let facts = |catalog: ToolsCatalog| {
+            let mut tools: Vec<_> = clean_tools_catalog(catalog)
+                .expect("valid catalog")
+                .tools
+                .into_iter()
+                .map(|tool| (tool.id, tool.repo, tool.name, tool.status == ToolStatus::Available, tool.demo_url))
+                .collect();
+            tools.sort();
+            tools
+        };
+        assert_eq!(facts(builtin), facts(file));
+    }
+
+    #[test]
+    fn github_login_only_goes_to_this_suites_repos_on_the_github_api() {
+        let asset = |url: &str| GitHubReleaseAsset {
+            name: "app.AppImage".to_string(),
+            browser_download_url: String::new(),
+            url: url.to_string(),
+        };
+        let good = "https://api.github.com/repos/neko-legends/neko-animation/releases/assets/1";
+        assert_eq!(private_asset_url(&asset(good)), Some(good));
+        for bad in [
+            "",
+            "https://api.github.com/repos/someone-else/app/releases/assets/1",
+            "https://api.github.com.example.com/repos/neko-legends/app/releases/assets/1",
+            "http://api.github.com/repos/neko-legends/app/releases/assets/1",
+        ] {
+            assert_eq!(private_asset_url(&asset(bad)), None, "{bad}");
         }
     }
 

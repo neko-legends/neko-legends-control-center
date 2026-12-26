@@ -36,7 +36,7 @@ There are three ways to launch an installed app:
 
 ## Current Tools
 
-Catalog snapshot: `catalog/tools.json` version 31, updated 2026-11-23.
+Catalog snapshot: `catalog/tools.json` version 32, updated 2026-12-26.
 
 ### Released Tools
 
@@ -67,7 +67,9 @@ Catalog snapshot: `catalog/tools.json` version 31, updated 2026-11-23.
 
 ### Not Yet Released
 
-Tools without a public GitHub release stay in the catalog but are not shown in the launcher, so there is no Under Development section. A manual Scan, or the startup stale-release scan, shows an app under Released Tools as soon as its first release is found. Waiting for a release: Asset Vault, Palette Forge, SplatScape, and Painterly Clouds 3D.
+Tools without a public GitHub release stay in the catalog but are not shown in the launcher, so there is no Under Development section. A manual Scan, or the startup stale-release scan, shows an app under Released Tools as soon as its first release is found. Waiting for a release: Asset Vault, Palette Forge, SplatScape, Painterly Clouds 3D, and Neko Animation.
+
+An app whose repository is private works the same way, but only for people with access: signed in with the GitHub CLI (`gh auth login`), a scan shows it and Download fetches it with that login. Everyone else never sees it.
 
 ## Dynamic Tool Catalog
 
